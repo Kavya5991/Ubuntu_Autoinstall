@@ -1,0 +1,229 @@
+#cloud-config
+autoinstall:
+  version: 1
+
+
+
+  apt:
+    updates: false
+    upgrades: false
+
+  packages:
+    - network-manager
+   
+
+  early-commands:
+    - |
+      echo "-------------------------------------------------------------"
+      echo " AUTOINSTALL IS PAUSED FOR MANUAL REVIEW                    "
+      echo "-------------------------------------------------------------"
+      echo
+      echo "To review or modify the autoinstall configuration:"
+      echo "  1. Press Ctrl + Alt + F2  (switch to a new terminal)"
+      echo "  2. Run: sudo vi /autoinstall.yaml"
+      echo "  3. When ready to continue installation:"
+      echo "       sudo touch /run/continue"
+      echo "  4. Return with Ctrl + Alt + F1."
+      echo
+      echo "Waiting for /run/continue ..."
+      while [ ! -f /run/continue ]; do sleep 1; done
+
+  identity:
+    realname: EEM
+    username: eem
+    password: '$y$j9T$igfRUHREJEHOww8H2IqFi1$K3fUkyZTTQahcJ1ljeEITWBmF2YWJcSNyTfs8atd304'
+    hostname: unconfigured-ubuntu.ncat.edu
+
+  locale: en_US
+  timezone: America/New_York
+
+  keyboard:
+    layout: us
+    variant: ""
+
+  shutdown: reboot
+
+  storage:
+    config:
+      - type: disk
+        id: disk0
+        ptable: gpt
+        wipe: superblock-recursive
+        preserve: false
+        grub_device: true
+        match:
+          - ssd: true
+            size: smallest
+          - ssd: false
+            size: smallest
+
+      - type: partition
+        id: partition-efi
+        device: disk0
+        size: 512M
+        flag: boot
+        grub_device: true
+
+      - type: partition
+        id: partition-boot
+        device: disk0
+        size: 1G
+
+      - type: partition
+        id: partition-lvm
+        device: disk0
+        size: -1
+        wipe: superblock
+        preserve: false
+
+      - type: format
+        id: format-efi
+        volume: partition-efi
+        fstype: fat32
+        label: EFI
+
+      - type: format
+        id: format-boot
+        volume: partition-boot
+        fstype: ext4
+        label: boot
+
+      - type: lvm_volgroup
+        id: vg_ubuntu
+        name: vg_ubuntu
+        devices:
+          - partition-lvm
+
+      - type: lvm_partition
+        id: lv_root
+        volgroup: vg_ubuntu
+        name: lv_root
+        size: 16G
+
+      - type: lvm_partition
+        id: lv_home
+        volgroup: vg_ubuntu
+        name: lv_home
+        size: 2G
+
+      - type: lvm_partition
+        id: lv_var_log
+        volgroup: vg_ubuntu
+        name: lv_var_log
+        size: 2G
+
+      - type: lvm_partition
+        id: lv_var_log_audit
+        volgroup: vg_ubuntu
+        name: lv_var_log_audit
+        size: 2G
+
+      - type: lvm_partition
+        id: lv_swap
+        volgroup: vg_ubuntu
+        name: lv_swap
+        size: 2G
+
+      - type: format
+        id: format-root
+        volume: lv_root
+        fstype: ext4
+        label: root
+
+      - type: format
+        id: format-home
+        volume: lv_home
+        fstype: ext4
+        label: home
+
+      - type: format
+        id: format-var-log
+        volume: lv_var_log
+        fstype: ext4
+        label: var-log
+
+      - type: format
+        id: format-var-log-audit
+        volume: lv_var_log_audit
+        fstype: ext4
+        label: var-log-audit
+
+      - type: format
+        id: format-swap
+        volume: lv_swap
+        fstype: swap
+
+      - type: mount
+        id: mount-root
+        device: format-root
+        path: /
+
+      - type: mount
+        id: mount-boot
+        device: format-boot
+        path: /boot
+
+      - type: mount
+        id: mount-efi
+        device: format-efi
+        path: /boot/efi
+
+      - type: mount
+        id: mount-home
+        device: format-home
+        path: /home
+
+      - type: mount
+        id: mount-var-log
+        device: format-var-log
+        path: /var/log
+
+      - type: mount
+        id: mount-var-log-audit
+        device: format-var-log-audit
+        path: /var/log/audit
+
+      - type: mount
+        id: mount-swap
+        device: format-swap
+        path: none
+
+  ssh:
+    install-server: true
+    allow-pw: true
+    authorized-keys:
+      - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPc75RHafMfhRUslPgbBFJRpul0ufdpfBthqfY4qlsv4 ansible@itsirlma01
+
+  late-commands:
+    - find /target/etc/netplan/ -name "*.yaml" -exec sh -c 'mv "$1" "$1.orig"' _ {} \;
+
+    - |
+      cat <<'EOF' > /target/etc/netplan/01-netcfg.yaml
+      network:
+        version: 2
+        renderer: NetworkManager
+      EOF
+
+    - curtin in-target --target=/target -- netplan generate
+    - curtin in-target --target=/target -- netplan apply
+    - curtin in-target --target=/target -- systemctl enable NetworkManager.service
+
+    - curtin in-target --target=/target -- systemctl enable ssh
+    - curtin in-target --target=/target -- systemctl start ssh
+
+    - curtin in-target --target=/target -- usermod --password '$y$j9T$4LLwyXlNBKnV/8zcF/.mx1$nWjQQL9YX3AmV3HfmrdSlz6jbK2a262gSk/UNVk5Oy9' root
+
+    - curtin in-target --target=/target -- sh -c 'echo "set superusers=\"root\"" >> /etc/grub.d/40_custom'
+    - curtin in-target --target=/target -- sh -c 'echo "password_pbkdf2 root grub.pbkdf2.sha512.10000.8B12289D9FFA37ACB7BAFD1B156D78A54C4DBDDDE18BA72852A7E5903488F1CE53FE6A5651A839EFA04AE76907149863186FC83EC39EE5FA9B8A2E1ED64C86B8.8D8676FD34078C7E37E53FD33717FC5476377C7730C437D14281523AEEAA1EA09861006BEC9586C798DB21BA94057A0575A592A18D5A58D035C9889DA66A006B" >> /etc/grub.d/40_custom'
+    - curtin in-target --target=/target -- sed -iE '/^CLASS=/s/^\(.*\)"$/\1 --unrestricted"/' /etc/grub.d/10_linux
+
+    - >
+      curtin in-target --
+      sed -i /etc/default/grub -e
+      's/GRUB_CMDLINE_LINUX_DEFAULT=".*/GRUB_CMDLINE_LINUX_DEFAULT="quiet splash"/'
+
+    - curtin in-target -- update-grub
+
+    - curtin in-target --target=/target -- sh -c 'echo "net.ipv6.conf.all.disable_ipv6 = 1" >> /etc/sysctl.conf'
+    - curtin in-target --target=/target -- sh -c 'echo "net.ipv6.conf.default.disable_ipv6 = 1" >> /etc/sysctl.conf'
+    - curtin in-target --target=/target -- sh -c 'echo "net.ipv6.conf.lo.disable_ipv6 = 1" >> /etc/sysctl.conf'
