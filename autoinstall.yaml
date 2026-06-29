@@ -1,9 +1,6 @@
 #cloud-config
 autoinstall:
   version: 1
-
-
-
   apt:
     updates: false
     upgrades: false
